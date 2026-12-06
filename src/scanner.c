@@ -1,38 +1,9 @@
+#include "tokens.h"
 #include "tree_sitter/alloc.h"
 #include "tree_sitter/parser.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-
-enum Token {
-  LINE_START,
-  SIMPLE_MAPPING_START,
-  PAIRED_MAPPING_START,
-  BLANK_START,
-  COMMENT_LINE_START,
-  NAME_START,
-  NAME_END,
-  IGNORED_START,
-  IGNORED_END,
-  LAYOUT,
-  END_OF_FILE,
-  LINE_ENDING,
-  NAME_TEXT,
-  EMAIL_OPEN,
-  EMAIL_TEXT,
-  EMAIL_CLOSE,
-  COMMENT_MARKER,
-  COMMENT_TEXT,
-  IGNORED_TEXT,
-  INVALID_ENCODING,
-  MISSING_EMAIL_TEXT,
-  INCOMPLETE_EMAIL_TEXT,
-  MISSING_EMAIL_CLOSE,
-  INCOMPLETE_EMAIL_CLOSE,
-  MISSING_COMMIT_EMAIL,
-  INCOMPLETE_COMMIT_EMAIL,
-  ERROR_SENTINEL,
-};
 
 #define NONE UINT32_MAX
 

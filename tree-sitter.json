@@ -6,9 +6,11 @@
       "title": "Mailmap",
       "scope": "source.mailmap",
       "path": ".",
-      "file-types": [".mailmap", "mailmap"],
-      "injection-regex": "^mailmap$",
-      "highlights": "queries/highlights.scm"
+      "file-types": [".mailmap"],
+      "highlights": "queries/highlights.scm",
+      "external-files": [
+        "src/tokens.h"
+      ]
     }
   ],
   "metadata": {

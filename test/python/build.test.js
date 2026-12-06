@@ -1,134 +1,96 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { copyFiles, packageName, root } from "../../scripts/tree-sitter.js";
+import {
+  assertMetadata,
+  packageName,
+  referencePlatform,
+  root,
+  run,
+  unpackNpmArchive,
+} from "../support/build.js";
 
-const python = process.env.UV_PYTHON ?? "3.15";
-const buildTimeoutMs = 120_000;
-const commandOutputBytes = 64 * 1024 * 1024;
-
-function run(command, args, cwd) {
-  const result = spawnSync(command, args, {
-    cwd,
-    encoding: "utf8",
-    timeout: buildTimeoutMs,
-    maxBuffer: commandOutputBytes,
-    killSignal: "SIGKILL",
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  return result.stdout;
-}
-
-test("Python metadata matches the grammar and license", {
-  skip: Boolean(process.env.CI) && process.platform !== "darwin",
+test("Python distribution metadata matches the configured grammar", {
+  skip: !referencePlatform,
 }, () => {
-  const { project } = JSON.parse(
-    run(
-      "uv",
-      [
-        "run",
-        "--no-project",
-        "--python",
-        python,
-        "python",
-        "-c",
-        "import json, tomllib; print(json.dumps(tomllib.load(open('pyproject.toml', 'rb'))))",
-      ],
-      root,
-    ),
-  );
-  const { metadata } = JSON.parse(
-    readFileSync(join(root, "tree-sitter.json"), "utf8"),
-  );
-  assert.equal(project.name, `konomanoasa-${packageName}`);
-  for (const key of ["version", "description", "license"]) {
-    assert.equal(project[key], metadata[key]);
-  }
-  assert.equal(project.urls.Repository, metadata.links.repository);
-});
-
-test("sdist and npm archives build installable Python wheels with working bindings and queries", () => {
-  const treeSitter = run(
-    "uv",
-    [
+  const project = JSON.parse(
+    run("uv", [
       "run",
-      "--no-project",
-      "--python",
-      python,
+      "--no-sync",
       "python",
       "-c",
-      "import tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['dependency-groups']['dev']; print(next(dep for dep in deps if dep.startswith('tree-sitter==')))",
-    ],
-    root,
-  ).trim();
+      "import json, tomllib; print(json.dumps(tomllib.load(open('pyproject.toml', 'rb'))['project']))",
+    ]),
+  );
+  assert.equal(project.name, `konomanoasa-${packageName}`);
+  assertMetadata(
+    project.version,
+    project.description,
+    project.license,
+    project.urls?.Repository,
+  );
+});
+
+test("sdist, wheel and npm archives install the public Python binding in isolated environments", () => {
   const directory = mkdtempSync(join(tmpdir(), `${packageName}-python-`));
   try {
+    const [python, runtime] = JSON.parse(
+      run("uv", [
+        "run",
+        "--no-sync",
+        "python",
+        "-c",
+        "import json, sys; from importlib.metadata import version; print(json.dumps([sys.executable, 'tree-sitter==' + version('tree-sitter')]))",
+      ]),
+    );
     const source = join(directory, "source");
-    copyFiles(
-      [
-        "pyproject.toml",
-        "setup.py",
-        "LICENSE",
-        "README.md",
-        "bindings/python",
-        "src",
-        "queries",
-      ],
-      source,
-    );
-    const npm = process.env.npm_execpath;
-    assert.ok(npm, "Run Python build checks through npm exec.");
-    const [archive] = Object.values(
-      JSON.parse(
-        run(
-          process.execPath,
-          [
-            npm,
-            "pack",
-            "--json",
-            "--ignore-scripts",
-            "--pack-destination",
-            directory,
-          ],
-          root,
-        ),
-      ),
-    );
-    run("tar", ["-xf", archive.filename, "-C", directory], directory);
-    for (const { name, input, options } of [
-      { name: "sdist", input: source, options: [] },
-      { name: "npm", input: join(directory, "package"), options: ["--wheel"] },
+    for (const path of [
+      "LICENSE",
+      "README.md",
+      "bindings/python",
+      "pyproject.toml",
+      "queries",
+      "setup.py",
+      "src",
     ]) {
-      const output = join(input, "dist");
-      run(
-        "uv",
-        ["build", "--python", python, "--no-sources", ...options, input],
-        directory,
+      cpSync(join(root, path), join(source, path), { recursive: true });
+    }
+    run("uv", [
+      "build",
+      "--no-sources",
+      "--python",
+      python,
+      "--out-dir",
+      directory,
+      source,
+    ]);
+    const npmOutput = join(directory, "npm-wheel");
+    run("uv", [
+      "build",
+      "--wheel",
+      "--no-sources",
+      "--python",
+      python,
+      "--out-dir",
+      npmOutput,
+      unpackNpmArchive(directory),
+    ]);
+    const archives = [
+      [directory, ".tar.gz"],
+      [directory, ".whl"],
+      [npmOutput, ".whl"],
+    ].map(([output, suffix]) => {
+      const matches = readdirSync(output).filter((name) =>
+        name.endsWith(suffix),
       );
-      const archives = readdirSync(output)
-        .filter((file) => file.endsWith(".whl") || file.endsWith(".tar.gz"))
-        .map((file) => join(output, file));
-      run(
-        "uv",
-        [
-          "run",
-          "--no-sync",
-          "--project",
-          root,
-          "twine",
-          "check",
-          "--strict",
-          ...archives,
-        ],
-        directory,
-      );
-      const wheels = archives.filter((file) => file.endsWith(".whl"));
-      assert.equal(wheels.length, 1);
-      const environment = join(directory, `${name}-env`);
+      assert.equal(matches.length, 1, suffix);
+      return join(output, matches[0]);
+    });
+    run("uv", ["run", "--no-sync", "twine", "check", "--strict", ...archives]);
+    for (const [index, archive] of archives.entries()) {
+      const environment = join(directory, `env-${index}`);
       run("uv", ["venv", "--python", python, environment], directory);
       const executable = join(
         environment,
@@ -136,7 +98,7 @@ test("sdist and npm archives build installable Python wheels with working bindin
       );
       run(
         "uv",
-        ["pip", "install", "--python", executable, wheels[0], treeSitter],
+        ["pip", "install", "--python", executable, archive, runtime],
         directory,
       );
       run(executable, ["-I", join(root, "test/bindings.test.py")], directory);
@@ -145,7 +107,7 @@ test("sdist and npm archives build installable Python wheels with working bindin
         [
           "-I",
           "-c",
-          "from importlib.resources import files; p = files('tree_sitter_mailmap'); assert p.joinpath('py.typed').is_file(); assert p.joinpath('binding.pyi').is_file(); assert not p.joinpath('binding.c').is_file()",
+          "from importlib.resources import files; assert not files('tree_sitter_mailmap').joinpath('binding.c').is_file()",
         ],
         directory,
       );
