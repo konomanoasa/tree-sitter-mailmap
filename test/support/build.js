@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  symlinkSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { root } from "../../scripts/tree-sitter.js";
@@ -99,42 +93,19 @@ export function assertArchiveGrammars(source, directory) {
   const cliPackage = dirname(
     fileURLToPath(import.meta.resolve("tree-sitter-cli/package.json")),
   );
-  if (existsSync(join(source, "scripts/tree-sitter.js"))) {
-    const modules = join(directory, "node_modules");
-    mkdirSync(modules);
-    symlinkSync(cliPackage, join(modules, "tree-sitter-cli"), "junction");
-    run(
-      process.execPath,
-      [
-        "--input-type=module",
-        "--eval",
-        "import { generateParsers } from './scripts/tree-sitter.js'; generateParsers(process.argv[1]);",
-        generated,
-      ],
-      source,
-    );
-  } else {
-    const cli = join(
-      cliPackage,
-      process.platform === "win32" ? "tree-sitter.exe" : "tree-sitter",
-    );
-    for (const { path } of configuration.grammars) {
-      const output = join(generated, path, "src");
-      mkdirSync(output, { recursive: true });
-      run(
-        cli,
-        [
-          "generate",
-          join(source, path, "grammar.js"),
-          "--abi",
-          "latest",
-          "--output",
-          output,
-        ],
-        source,
-      );
-    }
-  }
+  const modules = join(directory, "node_modules");
+  mkdirSync(modules);
+  symlinkSync(cliPackage, join(modules, "tree-sitter-cli"), "junction");
+  run(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      "import { generateParsers } from './scripts/tree-sitter.js'; generateParsers(process.argv[1]);",
+      generated,
+    ],
+    source,
+  );
   for (const { path } of configuration.grammars) {
     for (const file of ["grammar.json", "node-types.json", "parser.c"]) {
       const relative = join(path, "src", file);
