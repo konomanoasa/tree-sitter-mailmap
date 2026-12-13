@@ -11,10 +11,9 @@ typedef struct {
   uint32_t start, end, token;
 } Step;
 
-// Max mapping steps: names 6, emails 6, suffixes 6, line start 1, ending 1.
+// 2 * (name + email + suffix) * 3 steps + 2 line boundaries.
 enum { STEPS = 20 };
 
-// Positions are line-relative character offsets.
 typedef struct {
   uint32_t position, count, index;
   Step steps[STEPS];
@@ -22,6 +21,10 @@ typedef struct {
 
 typedef char scanner_fits_buffer
   [sizeof(Scanner) <= TREE_SITTER_SERIALIZATION_BUFFER_SIZE ? 1 : -1];
+
+static bool undecodable(int32_t c) {
+  return c < 0 || (c >= 0xd800 && c <= 0xdfff);
+}
 
 static bool space(int32_t c) {
   return c == ' ' || c == '\t' || c == '\r';
@@ -175,17 +178,16 @@ static uint32_t outcome(TSLexer *lexer, uint32_t token) {
 
 static bool
 text(Scanner *s, TSLexer *lexer, const bool *valid, const Step *step) {
-  const bool invalid = lexer->lookahead == -1;
+  const bool invalid = undecodable(lexer->lookahead);
   const uint32_t token = invalid ? INVALID_ENCODING : step->token;
   if (!valid[token]) return false;
   do {
     advance(s, lexer);
-  } while (s->position < step->end && (lexer->lookahead == -1) == invalid);
+  } while (s->position < step->end && undecodable(lexer->lookahead) == invalid);
   lexer->mark_end(lexer);
-  // Look past the opposite run to invalidate edits inside decoded characters.
   for (
     uint32_t ahead = s->position;
-    ahead < step->end && (lexer->lookahead == -1) != invalid;
+    ahead < step->end && undecodable(lexer->lookahead) != invalid;
     ahead++
   )
     lexer->advance(lexer, false);
