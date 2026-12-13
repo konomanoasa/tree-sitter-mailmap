@@ -40,7 +40,7 @@
   "scripts": {
     "build": "node-gyp rebuild && node-gyp configure -- -f compile_commands_json",
     "build:parser": "npm run tree-sitter -- build-all",
-    "check": "biome check . && tsc",
+    "check": "biome check . && tsc && node scripts/check-tests.js",
     "check:queries": "npm run tree-sitter -- check-queries",
     "format": "biome format --write .",
     "generate": "npm run tree-sitter -- generate-all",
