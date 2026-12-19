@@ -6,7 +6,7 @@
 [![PyPI](https://img.shields.io/pypi/v/konomanoasa-tree-sitter-mailmap)](https://pypi.org/project/konomanoasa-tree-sitter-mailmap/)
 
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
-Git mailmap files 2.56.1.
+Git 2.56.1 mailmap files.
 
 ## Installation
 

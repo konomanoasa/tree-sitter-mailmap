@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { generateParsers, grammars, packageName, root } from "./tree-sitter.js";
+import { generateParser, grammars, packageName, root } from "./tree-sitter.js";
 
 const generatedPaths = [
   "grammar.json",
@@ -17,7 +17,7 @@ const generatedPaths = [
   join("tree_sitter", "alloc.h"),
   join("tree_sitter", "array.h"),
   join("tree_sitter", "parser.h"),
-].sort();
+];
 
 function listFiles(directory, prefix = "") {
   const paths = [];
@@ -107,8 +107,8 @@ function parseTableStorageBytes(parser, metrics, path) {
   );
 }
 
-function checkParser(grammar, generatedRoot) {
-  const parserPath = join(generatedRoot, grammar.path, "src", "parser.c");
+function reportParserMetrics(generatedRoot) {
+  const parserPath = join(generatedRoot, "src", "parser.c");
   const displayPath = relative(generatedRoot, parserPath);
   const parser = readFileSync(parserPath, "utf8");
   const metrics = {
@@ -130,12 +130,11 @@ function checkParser(grammar, generatedRoot) {
     displayPath,
   );
 
-  console.log(`${grammar.name}:`);
+  console.log(`${grammars[0].name}:`);
   console.log("Metric                           Actual");
   for (const [name, value] of Object.entries(metrics)) {
     console.log(`${name.padEnd(28)} ${String(value).padStart(12)}`);
   }
-  return metrics.LANGUAGE_VERSION;
 }
 
 function main(args) {
@@ -147,25 +146,22 @@ function main(args) {
     join(tmpdir(), `${packageName}-generated-`),
   );
   try {
-    if (generateParsers(generatedRoot) !== 0) return 1;
+    generateParser(generatedRoot);
 
     let failed = false;
     const stale = [];
-    for (const grammar of grammars) {
-      const generatedDirectory = join(generatedRoot, grammar.path, "src");
-      const actualPaths = listFiles(generatedDirectory);
-      if (JSON.stringify(actualPaths) !== JSON.stringify(generatedPaths)) {
-        console.error(`${grammar.name}: generated file manifest differs.`);
-        console.error(`Expected:\n${generatedPaths.join("\n")}`);
-        console.error(`Actual:\n${actualPaths.join("\n")}`);
-        failed = true;
-      }
-      for (const path of generatedPaths) {
-        const generatedPath = join(generatedDirectory, path);
-        const repositoryPath = join(root, grammar.path, "src", path);
-        if (different(generatedPath, repositoryPath)) {
-          stale.push(relative(root, repositoryPath));
-        }
+    const generatedDirectory = join(generatedRoot, "src");
+    const actualPaths = listFiles(generatedDirectory);
+    if (JSON.stringify(actualPaths) !== JSON.stringify(generatedPaths)) {
+      console.error(`${grammars[0].name}: generated file manifest differs.`);
+      console.error(`Expected:\n${generatedPaths.join("\n")}`);
+      console.error(`Actual:\n${actualPaths.join("\n")}`);
+      failed = true;
+    }
+    for (const path of generatedPaths) {
+      const repositoryPath = join(root, "src", path);
+      if (different(join(generatedDirectory, path), repositoryPath)) {
+        stale.push(relative(root, repositoryPath));
       }
     }
     if (stale.length > 0) {
@@ -175,19 +171,7 @@ function main(args) {
       failed = true;
     }
 
-    const languageVersions = new Map();
-    for (const grammar of grammars) {
-      languageVersions.set(grammar.name, checkParser(grammar, generatedRoot));
-    }
-    if (new Set(languageVersions.values()).size !== 1) {
-      console.error(
-        "Generated parsers use different Tree-sitter ABI versions:",
-      );
-      for (const [name, version] of languageVersions) {
-        console.error(`  ${name}: ${version}`);
-      }
-      failed = true;
-    }
+    reportParserMetrics(generatedRoot);
     return failed ? 1 : 0;
   } finally {
     rmSync(generatedRoot, { recursive: true, force: true });
