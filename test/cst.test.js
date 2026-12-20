@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import language from "@konomanoasa/tree-sitter-mailmap";
+import Parser from "tree-sitter";
 import { root } from "../scripts/tree-sitter.js";
 import { issues, leaves, owners, parseCst } from "./support/cst.js";
 import { parse } from "./support/parser.js";
@@ -169,4 +171,14 @@ test("mailmap: CST helpers reject truncated roots and native recovery nodes", ()
     const text = `0:0 - 0:1   document\n0:0 - 0:1     ${kind}`;
     assert.throws(() => parseCst(text, "a"));
   }
+});
+
+test("a UTF-16 buffer boundary inside a character preserves one comment body", () => {
+  const parser = new Parser();
+  parser.setLanguage(language);
+  const source = "#a日本😀éz\n";
+  const index = source.indexOf("😀");
+  const root = parser.parse(source, null, { bufferSize: index + 2 }).rootNode;
+  assert.equal(root.hasError, false, source);
+  assert.equal(root.descendantForIndex(index).text, "a日本😀éz", source);
 });

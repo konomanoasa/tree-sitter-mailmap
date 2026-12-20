@@ -11,7 +11,7 @@ typedef struct {
   uint32_t start, end, token;
 } Step;
 
-// 2 * (name + email + suffix) * 3 steps + 2 line boundaries.
+// 2 * (name + email + suffix) * 3 + 2 boundaries.
 enum { STEPS = 20 };
 
 typedef struct {
@@ -42,8 +42,18 @@ static bool textual(uint32_t token) {
   }
 }
 
-static void advance(Scanner *s, TSLexer *lexer) {
+static int32_t take_scalar(TSLexer *lexer) {
+  int32_t first = lexer->lookahead;
   lexer->advance(lexer, false);
+  if (first < 0xd800 || first > 0xdfff) return first;
+  int32_t low = lexer->lookahead;
+  if (first > 0xdbff || low < 0xdc00 || low > 0xdfff) return -1;
+  lexer->advance(lexer, false);
+  return 0x10000 + ((first - 0xd800) << 10) + (low - 0xdc00);
+}
+
+static void advance(Scanner *s, TSLexer *lexer) {
+  take_scalar(lexer);
   s->position++;
 }
 
@@ -178,19 +188,25 @@ static uint32_t outcome(TSLexer *lexer, uint32_t token) {
 
 static bool
 text(Scanner *s, TSLexer *lexer, const bool *valid, const Step *step) {
-  const bool invalid = undecodable(lexer->lookahead);
+  const uint32_t start = s->position;
+  bool invalid = false;
+  while (s->position < step->end) {
+    bool bad = undecodable(take_scalar(lexer));
+    if (s->position != start && bad != invalid) {
+      for (
+        uint32_t ahead = s->position + 1;
+        ahead < step->end && undecodable(lexer->lookahead) == bad;
+        ahead++
+      )
+        take_scalar(lexer);
+      break;
+    }
+    invalid = bad;
+    s->position++;
+    lexer->mark_end(lexer);
+  }
   const uint32_t token = invalid ? INVALID_ENCODING : step->token;
   if (!valid[token]) return false;
-  do {
-    advance(s, lexer);
-  } while (s->position < step->end && undecodable(lexer->lookahead) == invalid);
-  lexer->mark_end(lexer);
-  for (
-    uint32_t ahead = s->position;
-    ahead < step->end && undecodable(lexer->lookahead) != invalid;
-    ahead++
-  )
-    lexer->advance(lexer, false);
   if (s->position == step->end) s->index++;
   return accept(lexer, token);
 }

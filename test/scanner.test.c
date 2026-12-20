@@ -52,8 +52,9 @@ init_mock_lexer(struct MockLexer *mock, const int32_t *input, size_t length) {
   };
 }
 
-#include "../src/parser.c"
 #include "../src/scanner.c"
+#include "../src/parser.c"
+#undef TOKEN_COUNT
 
 #ifdef TREE_SITTER_REUSE_ALLOCATOR
 static size_t reuse_live_allocations;
@@ -97,7 +98,7 @@ static void assert_restored_tokens(
   Scanner scanner = {0};
   for (size_t index = 0; index < count; index++) {
     const struct TokenCase *expected = &cases[index];
-    bool valid[ERROR_SENTINEL + 1] = {false};
+    bool valid[TOKEN_COUNT] = {false};
     valid[expected->token] = true;
     struct MockLexer mock;
     init_mock_lexer(&mock, input + expected->start, length - expected->start);
@@ -201,7 +202,7 @@ static void test_lifecycle_and_serialization_round_trip(void) {
 static void test_failed_and_recovery_scans_preserve_state(void) {
   const int32_t input[] = {'N', ' ', '<', 'a', '>'};
   for (unsigned recovery = 0; recovery <= 1; recovery++) {
-    bool valid[ERROR_SENTINEL + 1] = {false};
+    bool valid[TOKEN_COUNT] = {false};
     for (unsigned token = 0; token <= ERROR_SENTINEL; token++)
       valid[token] = recovery != 0;
     Scanner scanner = {0};
@@ -287,7 +288,7 @@ static void test_bounded_line_description_keeps_every_step(void) {
   struct MockLexer mock;
   init_mock_lexer(&mock, input, sizeof(input) / sizeof(input[0]));
   Scanner scanner = {0};
-  bool valid[ERROR_SENTINEL + 1] = {false};
+  bool valid[TOKEN_COUNT] = {false};
   valid[LINE_START] = true;
   assert(
     tree_sitter_mailmap_external_scanner_scan(&scanner, &mock.lexer, valid)
@@ -312,7 +313,7 @@ static void test_null_payload_remains_safe_after_allocation_failure(void) {
   char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   assert(tree_sitter_mailmap_external_scanner_serialize(NULL, buffer) == 0);
   tree_sitter_mailmap_external_scanner_deserialize(NULL, NULL, 0);
-  bool valid[ERROR_SENTINEL + 1] = {false};
+  bool valid[TOKEN_COUNT] = {false};
   valid[LINE_START] = true;
   struct MockLexer mock;
   const int32_t input[] = {'N'};
