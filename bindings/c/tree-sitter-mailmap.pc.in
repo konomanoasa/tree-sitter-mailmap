@@ -1,0 +1,10 @@
+prefix=@PREFIX@
+libdir=@LIBDIR@
+includedir=@INCLUDEDIR@
+
+Name: tree-sitter-mailmap
+Description: @DESCRIPTION@
+URL: @HOMEPAGE_URL@
+Version: @VERSION@
+Libs: -L${libdir} -ltree-sitter-mailmap
+Cflags: -I${includedir}
