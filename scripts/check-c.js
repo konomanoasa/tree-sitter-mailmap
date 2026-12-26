@@ -21,7 +21,6 @@ const warnings = ["-Wall", "-Wextra", "-Werror", "-pedantic"];
 const [grammar] = grammars;
 const scanner = "src/scanner.c";
 const contract = "test/scanner.test.c";
-const binding = "test/c/bindings.test.c";
 const sources = [
   "bindings/c/tree_sitter/tree-sitter-mailmap.h",
   "bindings/go/scanner.c",
@@ -30,7 +29,7 @@ const sources = [
     (file) => file.endsWith(".h") && file !== "src/tokens.h",
   ),
   scanner,
-  binding,
+  "test/c/bindings.test.c",
   contract,
 ];
 
@@ -104,14 +103,6 @@ function versionMajor(command) {
 }
 
 function llvmCommands() {
-  if (process.platform === "darwin") {
-    const directory = "/opt/homebrew/opt/llvm/bin";
-    return {
-      clang: findExecutable(join(directory, "clang"), []),
-      clangd: findExecutable(join(directory, "clangd"), []),
-      clangFormat: findExecutable(join(directory, "clang-format"), []),
-    };
-  }
   const directories = (process.env.PATH ?? "").split(delimiter);
   const clangFormat = findExecutable(
     process.env.CLANG_FORMAT ?? "clang-format",
@@ -129,6 +120,25 @@ function llvmCommands() {
     ),
     clangFormat,
   };
+}
+
+export function configureCBinding() {
+  const directory = join(root, ".cmake-build");
+  run(
+    "cmake",
+    [
+      "-S",
+      root,
+      "-B",
+      directory,
+      "-DTREE_SITTER_BUILD_C_TEST=ON",
+      ...(process.platform === "win32"
+        ? ["-G", "Ninja", `-DCMAKE_C_COMPILER=${process.env.CC ?? "clang"}`]
+        : []),
+    ],
+    { timeout: diagnosticTimeoutMs },
+  );
+  return directory;
 }
 
 function checkExternalTokenOrder(clang, directory) {
@@ -194,10 +204,7 @@ function main(args) {
   const { clang, clangd, clangFormat } = testing
     ? {
         clang: findExecutable(
-          process.env.CC ??
-            (process.platform === "darwin"
-              ? "/opt/homebrew/opt/llvm/bin/clang"
-              : "clang"),
+          process.env.CC ?? "clang",
           (process.env.PATH ?? "").split(delimiter),
         ),
         clangd: "",
@@ -228,22 +235,9 @@ function main(args) {
   const directory = mkdtempSync(join(tmpdir(), `${packageName}-scanner-`));
   try {
     if (!testing) {
+      configureCBinding();
       for (const source of sources) {
-        const env = { ...process.env };
-        if (source === binding) {
-          const include = run(
-            "pkg-config",
-            ["--variable=includedir", "tree-sitter"],
-            {
-              stdio: "pipe",
-            },
-          ).stdout.trim();
-          env.CPATH = [join(root, "bindings/c"), include, env.CPATH]
-            .filter(Boolean)
-            .join(delimiter);
-        }
         run(clangd, ["--log=error", "--tweaks=", `--check=${source}`], {
-          env,
           timeout: diagnosticTimeoutMs,
         });
       }
@@ -282,9 +276,11 @@ function main(args) {
   }
 }
 
-try {
-  main(process.argv.slice(2));
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
 }
