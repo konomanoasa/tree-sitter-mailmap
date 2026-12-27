@@ -173,12 +173,43 @@ test("mailmap: CST helpers reject truncated roots and native recovery nodes", ()
   }
 });
 
-test("a UTF-16 buffer boundary inside a character preserves one comment body", () => {
-  const parser = new Parser();
-  parser.setLanguage(language);
-  const source = "#a日本😀éz\n";
-  const index = source.indexOf("😀");
-  const root = parser.parse(source, null, { bufferSize: index + 2 }).rootNode;
-  assert.equal(root.hasError, false, source);
-  assert.equal(root.descendantForIndex(index).text, "a日本😀éz", source);
-});
+function terminals(node) {
+  return node.childCount
+    ? node.children.flatMap(terminals)
+    : [[node.type, node.startIndex, node.endIndex]];
+}
+
+for (const { name, source, expected } of [
+  {
+    name: "one comment body",
+    source: "#a日本😀éz\n",
+    expected: [
+      ["comment_marker", 0, 1],
+      ["comment_text", 1, 8],
+      ["line_ending", 8, 9],
+    ],
+  },
+  {
+    name: "a name, address and ignored suffix",
+    source: "😀 a😀 <b😀\ud83d>\ud83d😀",
+    expected: [
+      ["name_text", 0, 6],
+      ["email_open", 7, 8],
+      ["email_text", 8, 11],
+      ["invalid_encoding", 11, 12],
+      ["email_close", 12, 13],
+      ["invalid_encoding", 13, 14],
+      ["ignored_text", 14, 16],
+    ],
+  },
+]) {
+  for (const bufferSize of [2, 3]) {
+    test(`mailmap: UTF-16 input with bufferSize ${bufferSize} preserves ${name}`, () => {
+      const parser = new Parser();
+      parser.setLanguage(language);
+      const { rootNode } = parser.parse(source, null, { bufferSize });
+      assert.equal(rootNode.hasError, false);
+      assert.deepEqual(terminals(rootNode), expected);
+    });
+  }
+}

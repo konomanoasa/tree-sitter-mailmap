@@ -22,10 +22,6 @@ typedef struct {
 typedef char scanner_fits_buffer
   [sizeof(Scanner) <= TREE_SITTER_SERIALIZATION_BUFFER_SIZE ? 1 : -1];
 
-static bool undecodable(int32_t c) {
-  return c < 0 || (c >= 0xd800 && c <= 0xdfff);
-}
-
 static bool space(int32_t c) {
   return c == ' ' || c == '\t' || c == '\r';
 }
@@ -191,16 +187,8 @@ text(Scanner *s, TSLexer *lexer, const bool *valid, const Step *step) {
   const uint32_t start = s->position;
   bool invalid = false;
   while (s->position < step->end) {
-    bool bad = undecodable(take_scalar(lexer));
-    if (s->position != start && bad != invalid) {
-      for (
-        uint32_t ahead = s->position + 1;
-        ahead < step->end && undecodable(lexer->lookahead) == bad;
-        ahead++
-      )
-        take_scalar(lexer);
-      break;
-    }
+    bool bad = take_scalar(lexer) < 0;
+    if (s->position != start && bad != invalid) break;
     invalid = bad;
     s->position++;
     lexer->mark_end(lexer);

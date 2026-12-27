@@ -238,14 +238,14 @@ static void test_restored_tokens_preserve_ranges_and_finish_at_eof(void) {
   );
 }
 
-static void test_text_runs_look_ahead_over_the_opposite_run(void) {
+static void test_text_runs_look_ahead_over_the_next_character(void) {
   const int32_t input[] = {'a', -1, -1, 'b', 'c', -1, '\n'};
   const struct TokenCase cases[] = {
     {LINE_START, 0, 0, 6},
     {SIMPLE_MAPPING_START, 0, 0, 0},
     {NAME_START, 0, 0, 0},
-    {NAME_TEXT, 0, 1, 3},
-    {INVALID_ENCODING, 1, 3, 5},
+    {NAME_TEXT, 0, 1, 2},
+    {INVALID_ENCODING, 1, 3, 4},
     {NAME_TEXT, 3, 5, 6},
     {INVALID_ENCODING, 5, 6, 6},
     {NAME_END, 6, 6, 6},
@@ -328,7 +328,7 @@ int main(void) {
   test_lifecycle_and_serialization_round_trip();
   test_failed_and_recovery_scans_preserve_state();
   test_restored_tokens_preserve_ranges_and_finish_at_eof();
-  test_text_runs_look_ahead_over_the_opposite_run();
+  test_text_runs_look_ahead_over_the_next_character();
   test_bounded_line_description_keeps_every_step();
 #ifdef TREE_SITTER_REUSE_ALLOCATOR
   test_reused_allocator_failure_and_cleanup();
