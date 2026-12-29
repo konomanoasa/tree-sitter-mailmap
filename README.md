@@ -10,6 +10,8 @@
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
 Git 2.98.0 mailmap files.
 
+This grammar was written from scratch.
+
 ## Installation
 
 ```sh
@@ -25,7 +27,7 @@ npm test
 
 ## Specification
 
-[Git 2.98.0 gitmailmap manual](https://git-scm.com/docs/gitmailmap/2.98.0)
+[Git 2.98.0 mailmap syntax](https://git-scm.com/docs/gitmailmap/2.98.0#_syntax)
 
 ## License
 

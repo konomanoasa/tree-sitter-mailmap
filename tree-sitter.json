@@ -3,7 +3,7 @@
   "grammars": [
     {
       "name": "mailmap",
-      "title": "Mailmap",
+      "title": "mailmap",
       "scope": "source.mailmap",
       "path": ".",
       "file-types": [".mailmap"],

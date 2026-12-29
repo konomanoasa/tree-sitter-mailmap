@@ -11,7 +11,6 @@ typedef struct {
   uint32_t start, end, token;
 } Step;
 
-// 2 * (name + email + suffix) * 3 + 2 boundaries.
 enum { STEPS = 20 };
 
 typedef struct {

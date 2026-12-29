@@ -1,40 +1,11 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, before } from "node:test";
-import { createTreeSitter, grammars, root } from "../../scripts/tree-sitter.js";
+import { after } from "node:test";
+import { buildParser, createTreeSitter } from "../../scripts/tree-sitter.js";
 import { parseCst } from "./cst.js";
 
-const commandTimeoutMs = 30_000;
-const commandMaxBufferBytes = 64 * 1024 * 1024;
-
-const [{ name: language }] = grammars;
-
-let runner;
-let directory;
-let configuration;
-let library;
-before(() => {
-  runner = createTreeSitter();
-  directory = runner.directory;
-  configuration = runner.configPath;
-  library = process.platform === "win32" ? "parser.dll" : "parser";
-  run(["build", "--output", join(directory, library), root]);
-});
-after(() => runner?.close());
-
-function run(args) {
-  const result = runner.run(args, {
-    encoding: "utf8",
-    timeout: commandTimeoutMs,
-    maxBuffer: commandMaxBufferBytes,
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  return result.stdout;
-}
-
-function applyEdits(source, edits) {
+export function applyEdits(source, edits) {
   let bytes = Buffer.from(source);
   for (const edit of edits) {
     const { byte, deleteBytes, insert } = edit;
@@ -61,35 +32,52 @@ function applyEdits(source, edits) {
   return bytes;
 }
 
-function parse(source, edits = []) {
-  const path = join(directory, `input.${language}`);
+function formatEdit({ byte, deleteBytes, insert }) {
+  return `${byte} ${deleteBytes} ${insert}`;
+}
+
+let runner;
+let library;
+after(() => runner?.close());
+
+const commandTimeoutMs = 30_000;
+const cstOutputLimitBytes = 64 * 1024 * 1024;
+
+function runParserCommand(args) {
+  const result = runner.run(args, {
+    timeout: commandTimeoutMs,
+    maxBuffer: cstOutputLimitBytes,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return result;
+}
+
+export function parse(source, edits = []) {
+  runner ??= createTreeSitter();
+  library ??= buildParser(runner);
+  const path = join(runner.directory, "input.mailmap");
+  const bytes = applyEdits(source, edits);
   writeFileSync(path, source);
-  const text = run([
+  const result = runParserCommand([
     "parse",
     "--config-path",
-    configuration,
+    runner.configPath,
     "--lib-path",
-    join(directory, library),
+    library,
     "--lang-name",
-    language,
+    "mailmap",
     "--encoding",
     "utf8",
     "--cst",
     path,
-    ...(edits.length
-      ? [
-          "--edits",
-          ...edits.map(
-            ({ byte, deleteBytes, insert }) =>
-              `${byte} ${deleteBytes} ${insert}`,
-          ),
-        ]
-      : []),
+    ...(edits.length ? ["--edits", ...edits.map(formatEdit)] : []),
   ]);
-  return parseCst(text, applyEdits(source, edits));
+  return parseCst(result.stdout, bytes);
 }
 
-function assertIncrementalEqualsFresh(initial, edits, source) {
+export function assertIncrementalEqualsFresh(initial, edits, source) {
   try {
     const incremental = parse(initial, edits);
     assert.deepEqual(incremental, parse(source));
@@ -100,5 +88,3 @@ function assertIncrementalEqualsFresh(initial, edits, source) {
     throw error;
   }
 }
-
-export { applyEdits, assertIncrementalEqualsFresh, parse };

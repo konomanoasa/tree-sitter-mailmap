@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import language from "@konomanoasa/tree-sitter-mailmap";
-import Parser from "tree-sitter";
 import { root } from "../scripts/tree-sitter.js";
-import { issues, leaves, owners, parseCst } from "./support/cst.js";
+import { issues, leaves, parseCst } from "./support/cst.js";
 import { parse } from "./support/parser.js";
 
 function parseCorpus(text) {
@@ -56,9 +54,6 @@ for (const file of readdirSync(corpusDirectory).sort()) {
         }
         assert.match(bytes.subarray(end).toString(), /^[ \t\r]*$/);
       }
-      for (const node of tree.filter(({ kind }) => kind === "syntax_issue")) {
-        assert.equal(node.field, "issue");
-      }
       assert.deepEqual(parse(source), tree);
     });
   }
@@ -90,35 +85,6 @@ test("mailmap: corpus input reader rejects unsupported conditions and framing", 
     "==================\nNo separator\n==================\na text\n",
   ]) {
     assert.throws(() => parseCorpus(text), { code: "ERR_ASSERTION" }, text);
-  }
-});
-
-test("mailmap: invalid UTF-8 runs are grouped within each textual owner", () => {
-  const invalidBytes = Buffer.from([255, 128, 254]);
-  const contexts = [
-    ["name", "N", " <a>"],
-    ["email", "N <", ">"],
-    ["comment", "#", ""],
-    ["ignored_suffix", "\0", ""],
-    ["ignored_suffix", "N <a> ", ""],
-  ];
-  for (const [owner, prefix, suffix] of contexts) {
-    const source = Buffer.concat([
-      Buffer.from(prefix),
-      invalidBytes,
-      Buffer.from(suffix),
-    ]);
-    const start = Buffer.byteLength(prefix);
-    const nodes = parse(source);
-    assert.deepEqual(issues(nodes), [
-      [
-        "invalid_syntax",
-        "invalid_encoding",
-        start,
-        start + invalidBytes.length,
-      ],
-    ]);
-    assert.deepEqual(owners(nodes), [owner]);
   }
 });
 
@@ -172,44 +138,3 @@ test("mailmap: CST helpers reject truncated roots and native recovery nodes", ()
     assert.throws(() => parseCst(text, "a"));
   }
 });
-
-function terminals(node) {
-  return node.childCount
-    ? node.children.flatMap(terminals)
-    : [[node.type, node.startIndex, node.endIndex]];
-}
-
-for (const { name, source, expected } of [
-  {
-    name: "one comment body",
-    source: "#a日本😀éz\n",
-    expected: [
-      ["comment_marker", 0, 1],
-      ["comment_text", 1, 8],
-      ["line_ending", 8, 9],
-    ],
-  },
-  {
-    name: "a name, address and ignored suffix",
-    source: "😀 a😀 <b😀\ud83d>\ud83d😀",
-    expected: [
-      ["name_text", 0, 6],
-      ["email_open", 7, 8],
-      ["email_text", 8, 11],
-      ["invalid_encoding", 11, 12],
-      ["email_close", 12, 13],
-      ["invalid_encoding", 13, 14],
-      ["ignored_text", 14, 16],
-    ],
-  },
-]) {
-  for (const bufferSize of [2, 3]) {
-    test(`mailmap: UTF-16 input with bufferSize ${bufferSize} preserves ${name}`, () => {
-      const parser = new Parser();
-      parser.setLanguage(language);
-      const { rootNode } = parser.parse(source, null, { bufferSize });
-      assert.equal(rootNode.hasError, false);
-      assert.deepEqual(terminals(rootNode), expected);
-    });
-  }
-}

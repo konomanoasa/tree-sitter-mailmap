@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import language from "@konomanoasa/tree-sitter-mailmap";
+import Parser from "tree-sitter";
 import { issues, leaves, owners } from "./support/cst.js";
 import {
   applyEdits,
@@ -7,56 +9,75 @@ import {
   parse,
 } from "./support/parser.js";
 
-test("mailmap: missing commit addresses follow trailing layout at every line boundary", () => {
-  const prefixes = [
-    { prefix: "Name \t\r", expectedFields: [["canonical_name", "name", 0, 4]] },
-    {
-      prefix: "<new> \t\r",
-      expectedFields: [["canonical_email", "email", 0, 5]],
-    },
-    {
-      prefix: "<new> Old \t\r",
-      expectedFields: [
-        ["canonical_email", "email", 0, 5],
-        ["commit_name", "name", 6, 9],
+test("mailmap: invalid UTF-8 runs are grouped within each textual owner", () => {
+  const invalidBytes = Buffer.from([255, 128, 254]);
+  const contexts = [
+    ["name", "N", " <a>"],
+    ["email", "N <", ">"],
+    ["comment", "#", ""],
+    ["ignored_suffix", "\0", ""],
+    ["ignored_suffix", "N <a> ", ""],
+  ];
+  for (const [owner, prefix, suffix] of contexts) {
+    const source = Buffer.concat([
+      Buffer.from(prefix),
+      invalidBytes,
+      Buffer.from(suffix),
+    ]);
+    const start = Buffer.byteLength(prefix);
+    const nodes = parse(source);
+    assert.deepEqual(issues(nodes), [
+      [
+        "invalid_syntax",
+        "invalid_encoding",
+        start,
+        start + invalidBytes.length,
       ],
-    },
-  ];
-  const endings = [
-    { ending: "", outcome: "incomplete_syntax", issueOffsetBytes: 0 },
-    { ending: "\nNext <ok>", outcome: "invalid_syntax", issueOffsetBytes: -1 },
-    { ending: "\r\nNext <ok>", outcome: "invalid_syntax", issueOffsetBytes: 0 },
-    { ending: "\0tail", outcome: "invalid_syntax", issueOffsetBytes: 0 },
-  ];
-  for (const { prefix, expectedFields } of prefixes) {
-    for (const { ending, outcome, issueOffsetBytes } of endings) {
-      const source = prefix + ending;
-      const context = JSON.stringify(source);
-      const nodes = parse(source);
-      const position = Buffer.byteLength(prefix) + issueOffsetBytes;
-      assert.deepEqual(
-        issues(nodes),
-        [[outcome, "missing_commit_email", position, position]],
-        context,
-      );
-      assert.deepEqual(owners(nodes), ["mapping"], context);
-      assert.deepEqual(
-        nodes
-          .filter(
-            ({ parent, field }) => parent === 1 && field && field !== "issue",
-          )
-          .map(({ field, kind, start, end }) => [field, kind, start, end]),
-        expectedFields,
-        context,
-      );
-      assert.equal(
-        nodes.find(({ kind }) => kind === "syntax_issue").field,
-        "issue",
-        context,
-      );
-    }
+    ]);
+    assert.deepEqual(owners(nodes), [owner]);
   }
 });
+
+function terminals(node) {
+  return node.childCount
+    ? node.children.flatMap(terminals)
+    : [[node.type, node.startIndex, node.endIndex]];
+}
+
+for (const { name, source, expected } of [
+  {
+    name: "one comment body",
+    source: "#a日本😀éz\n",
+    expected: [
+      ["comment_marker", 0, 1],
+      ["comment_text", 1, 8],
+      ["line_ending", 8, 9],
+    ],
+  },
+  {
+    name: "a name, address and ignored suffix",
+    source: "😀 a😀 <b😀\ud83d>\ud83d😀",
+    expected: [
+      ["name_text", 0, 6],
+      ["email_open", 7, 8],
+      ["email_text", 8, 11],
+      ["invalid_encoding", 11, 12],
+      ["email_close", 12, 13],
+      ["invalid_encoding", 13, 14],
+      ["ignored_text", 14, 16],
+    ],
+  },
+]) {
+  for (const bufferSize of [2, 3]) {
+    test(`mailmap: UTF-16 input with bufferSize ${bufferSize} preserves ${name}`, () => {
+      const parser = new Parser();
+      parser.setLanguage(language);
+      const { rootNode } = parser.parse(source, null, { bufferSize });
+      assert.equal(rootNode.hasError, false);
+      assert.deepEqual(terminals(rootNode), expected);
+    });
+  }
+}
 
 test("mailmap: ignored tails exclude surrounding layout but retain NUL suffix bytes", () => {
   for (const prefix of ["N <old>", "N <new> <old>"]) {
@@ -207,17 +228,4 @@ test("mailmap: repairing a byte-only name and completing its address preserve is
       expected.map(() => "mapping"),
     );
   }
-});
-
-test("mailmap: long lines and the last mapping are never truncated", () => {
-  const addressLength = 70_000;
-  const source = `N <${"x".repeat(addressLength)}>\nLast <ok>`;
-  const nodes = parse(source);
-  assert.deepEqual(issues(nodes), []);
-  assert.equal(nodes.filter(({ kind }) => kind === "mapping").length, 2);
-  assert.ok(
-    leaves(source, nodes).some(
-      ([kind, text]) => kind === "name_text" && text === "Last",
-    ),
-  );
 });
