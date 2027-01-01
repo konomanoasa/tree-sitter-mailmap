@@ -1,5 +1,5 @@
 NAME := tree-sitter-mailmap
-VERSION := 0.8.2
+VERSION := 0.8.3
 DESCRIPTION := Tree-sitter grammar for mailmap.
 HOMEPAGE_URL := https://github.com/konomanoasa/tree-sitter-mailmap
 
